@@ -108,7 +108,7 @@ def read_silver_parquets_resilient(
         try:
             tbl = con.execute(
                 f"SELECT {select_expr} FROM read_parquet('{u}', hive_partitioning=false)"
-            ).fetch_arrow_table()
+            ).to_arrow_table()
             if tbl.num_rows > 0:
                 valid_tables.append(tbl)
         except Exception as file_exc:
@@ -580,7 +580,7 @@ def rebuild_gold(settings: Settings, storage: LakeStorage) -> None:
         FROM base
         ORDER BY group_id
         """
-    ).fetch_arrow_table()
+    ).to_arrow_table()
 
     dim_produto = con.execute(
         """
@@ -619,7 +619,7 @@ def rebuild_gold(settings: Settings, storage: LakeStorage) -> None:
         FROM dedup
         ORDER BY group_id, product_id
         """
-    ).fetch_arrow_table()
+    ).to_arrow_table()
 
     dim_acabamento = con.execute(
         """
@@ -629,7 +629,7 @@ def rebuild_gold(settings: Settings, storage: LakeStorage) -> None:
         FROM (SELECT DISTINCT acabamento FROM silver_preco_diario WHERE acabamento IS NOT NULL)
         ORDER BY id_acabamento
         """
-    ).fetch_arrow_table()
+    ).to_arrow_table()
 
     # 3. Construir Fato Câmbio Diário (calendário contínuo + ASOF JOIN PTAX + CDI 0 em dia não útil)
     con.execute(
@@ -666,7 +666,7 @@ def rebuild_gold(settings: Settings, storage: LakeStorage) -> None:
 
         CREATE OR REPLACE TEMP TABLE _calendario AS
         SELECT CAST(gs AS DATE) AS data
-        FROM _datas_bounds, generate_series(dt_min, dt_max, INTERVAL 1 DAY) AS t(gs)
+        FROM generate_series((SELECT dt_min FROM _datas_bounds), (SELECT dt_max FROM _datas_bounds), INTERVAL 1 DAY) AS t(gs)
         ORDER BY data;
 
         CREATE OR REPLACE TEMP TABLE _fato_cambio_diario AS
@@ -697,9 +697,9 @@ def rebuild_gold(settings: Settings, storage: LakeStorage) -> None:
         FROM _calendario
         ORDER BY data
         """
-    ).fetch_arrow_table()
+    ).to_arrow_table()
 
-    fato_cambio_diario = con.execute("SELECT * FROM _fato_cambio_diario ORDER BY data").fetch_arrow_table()
+    fato_cambio_diario = con.execute("SELECT * FROM _fato_cambio_diario ORDER BY data").to_arrow_table()
 
     # 4. Construir Fato Preço Diário com ASOF JOIN PTAX (regra última cotação conhecida)
     fato_preco_diario = con.execute(
@@ -741,7 +741,7 @@ def rebuild_gold(settings: Settings, storage: LakeStorage) -> None:
           ON p.data >= c.data
         ORDER BY p.group_id, p.data, p.product_id, p.acabamento
         """
-    ).fetch_arrow_table()
+    ).to_arrow_table()
 
     # 5. Gravar esquema estrela em gold/group_id=24073/
     gold_prefix = f"gold/group_id={gid}"
